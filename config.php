@@ -10,6 +10,7 @@
  *   DB_*                  MySQL connection
  *   IPWHOIS_*             GEO API (ipwhois.pro)
  *   FORSTA_BASE_URL       Decipher/Forsta survey base path
+ *   LANDING_BASE_URL      Panel return URL base (Forsta exit redirects)
  *   ADMIN_KEY_*           Secret keys for admin debug URLs
  *   DEFAULT_ALLOWED_COUNTRIES  Respondent default when no survey list (US)
  *   ADMIN_ALLOWED_COUNTRIES    Countries that may access admin URLs (IN)
@@ -103,6 +104,9 @@ define('GEO_CACHE_TTL_HOURS', (int) env('GEO_CACHE_TTL_HOURS', 24));
 
 // --- Forsta / Decipher survey platform ---
 define('FORSTA_BASE_URL', 'https://selfserve.decipherinc.com/survey/selfserve/3668/');
+
+// --- Return landing page (Forsta redirects here after survey) ---
+define('LANDING_BASE_URL', (string) env('LANDING_BASE_URL', 'https://dash-bot.net/survey-router'));
 
 // --- Admin debug secret keys (?admin=AERAdmin or ?admin=AQAdmin) ---
 define('ADMIN_KEY_AER', (string) env('ADMIN_KEY_AER', 'AERAdmin'));

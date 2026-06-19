@@ -1,181 +1,78 @@
 <?php
 /**
- * Admin Debug View — compact single-page layout
+ * Admin Debug View
  *
  * Variables: $surveyId, $sguid, $respondent, $redirectUrl, $adminRedirectUrl, $admin
  */
+
+$pageTitle = 'Admin Debug — Survey ' . ($surveyId ?? '');
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Debug — Survey <?= e($surveyId) ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <?php require __DIR__ . '/partials/head.php'; ?>
     <style>
-        :root {
-            --admin-navy: #1a2a4a;
-            --admin-blue: #2d4a7a;
-            --admin-accent: #3b82f6;
-        }
-        body {
-            background: #f0f2f5;
-            font-size: .875rem;
-        }
-        .admin-header {
-            background: linear-gradient(135deg, var(--admin-navy) 0%, var(--admin-blue) 100%);
-            color: #fff;
-            padding: .85rem 0;
-            box-shadow: 0 2px 12px rgba(26, 42, 74, .25);
-        }
-        .admin-header h1 { font-size: 1.1rem; font-weight: 600; margin: 0; }
-        .badge-aer { background: var(--admin-accent); }
-        .badge-aq { background: #7c3aed; }
-        .btn-duplicates {
-            border: 1px solid rgba(255,255,255,.45);
-            color: #fff;
-            font-size: .78rem;
-            padding: .35rem .75rem;
-        }
-        .btn-duplicates:hover {
-            background: rgba(255,255,255,.12);
-            border-color: #fff;
-            color: #fff;
-        }
-        .main-card {
-            border: none;
-            border-radius: .5rem;
-            box-shadow: 0 1px 8px rgba(0,0,0,.06);
-            margin-bottom: .75rem;
-        }
-        .main-card .card-header {
-            background: #fff;
-            border-bottom: 1px solid #e9ecef;
-            padding: .5rem .85rem;
-            font-weight: 600;
-            font-size: .82rem;
+        .admin-main { padding: 24px 0 40px; max-width: 920px; }
+        .admin-grid-label {
+            font-size: 11px;
+            font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: .04em;
-            color: var(--admin-navy);
+            letter-spacing: 0.07em;
+            color: var(--text-light);
+            margin-bottom: 14px;
         }
-        .info-table { margin: 0; font-size: .8125rem; }
-        .info-table th {
-            width: 130px;
-            background: #f8f9fb;
-            font-weight: 600;
-            color: #495057;
-            padding: .4rem .75rem;
-            vertical-align: middle;
-            white-space: nowrap;
-        }
-        .info-table td {
-            padding: .4rem .75rem;
-            vertical-align: middle;
-            font-family: Consolas, Monaco, ui-monospace, monospace;
-            word-break: break-all;
-        }
-        .redirect-url {
-            font-size: .75rem;
-            line-height: 1.45;
-            color: #334155;
-            font-family: Consolas, Monaco, ui-monospace, monospace;
-        }
-        .redirect-row {
-            display: flex;
-            align-items: flex-start;
-            gap: .5rem;
-        }
-        .btn-copy {
-            font-size: .75rem;
-            padding: .25rem .55rem;
-            white-space: nowrap;
-        }
-        .btn-copy.copied {
-            color: #198754;
-            border-color: #198754;
-        }
-        .forsta-actions {
-            display: flex;
-            align-items: center;
-            gap: .75rem;
-            flex-wrap: wrap;
-            padding: .65rem .85rem;
-            background: #fafbfc;
-            border-top: 1px solid #e9ecef;
-        }
-        .flag-yes { color: #dc3545; font-weight: 700; }
-        .flag-no { color: #198754; font-weight: 600; }
-        .page-wrap { max-width: 920px; padding-bottom: 1rem; }
     </style>
 </head>
-<body>
-    <div class="admin-header">
-        <div class="container page-wrap">
-            <div class="d-flex align-items-center justify-content-between gap-2">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <h1>Survey Router — Admin Debug</h1>
-                    <span class="badge <?= $admin['mode'] === 'AER' ? 'badge-aer' : 'badge-aq' ?>">
-                        <?= e($admin['mode']) ?> Admin
-                    </span>
+<body class="aer-bg-admin aer-page-top">
+    <header class="aer-admin-header">
+        <div class="aer-container admin-main" style="padding-top:0;padding-bottom:0;">
+            <div class="aer-admin-header-inner">
+                <div class="aer-admin-header-left">
+                    <div class="aer-brand-mark" style="width:34px;height:34px;font-size:12px;">AE</div>
+                    <div>
+                        <h1>Survey Router — Admin Debug</h1>
+                        <div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;">
+                            <span class="aer-badge <?= $admin['mode'] === 'AER' ? 'brand' : 'neutral' ?>" style="background:rgba(255,255,255,.15);color:#fff;border:none;">
+                                <?= e($admin['mode']) ?> Admin
+                            </span>
+                            <span class="aer-badge neutral" style="background:rgba(255,255,255,.1);color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.2);">
+                                Survey <?= e($surveyId) ?>
+                            </span>
+                        </div>
+                    </div>
                 </div>
-                <a href="duplicates.php?admin=<?= e(rawurlencode($admin['key'])) ?>"
-                   class="btn btn-sm btn-duplicates">
-                    View Duplicate Attempts
-                </a>
             </div>
         </div>
-    </div>
+    </header>
 
-    <div class="container page-wrap pt-3">
-        <!-- Forsta Redirect -->
-        <div class="card main-card">
-            <div class="card-header">Forsta Redirect</div>
-            <div class="card-body py-2 px-3">
-                <div class="redirect-row">
-                    <div class="redirect-url flex-grow-1"><?= e($redirectUrl) ?></div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm btn-copy flex-shrink-0" id="copy-redirect-btn">
-                        Copy
-                    </button>
-                </div>
+    <div class="aer-container admin-main">
+        <p class="admin-grid-label">Forsta redirect</p>
+        <div class="aer-section aer-card-flat">
+            <div class="aer-url-row">
+                <div class="aer-url-text" id="redirect-url-text"><?= e($redirectUrl) ?></div>
+                <button type="button" class="aer-btn aer-btn-secondary aer-btn-sm" id="copy-redirect-btn">Copy URL</button>
             </div>
             <?php if ($admin['mode'] === 'AER'): ?>
-            <div class="forsta-actions">
-                <a href="<?= e($adminRedirectUrl) ?>" class="btn btn-primary btn-sm">
+            <div class="aer-action-bar">
+                <a href="<?= e($adminRedirectUrl) ?>" class="aer-btn aer-btn-primary aer-btn-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
                     Redirect To Survey
                 </a>
             </div>
             <?php endif; ?>
         </div>
 
-        <!-- Respondent data -->
-        <div class="card main-card">
-            <div class="card-body p-0">
-                <table class="table table-sm info-table mb-0">
+        <p class="admin-grid-label" style="margin-top:28px;">Respondent profile</p>
+        <div class="aer-section aer-card-flat">
+            <div class="aer-section-body">
+                <table class="aer-data-table">
                     <tbody>
-                        <tr>
-                            <th>Survey ID</th>
-                            <td><?= e($surveyId) ?></td>
-                        </tr>
-                        <tr>
-                            <th>SGUID</th>
-                            <td><?= e($sguid) ?></td>
-                        </tr>
-                        <tr>
-                            <th>IP Address</th>
-                            <td><?= e($respondent['ip'] ?? '—') ?></td>
-                        </tr>
-                        <tr>
-                            <th>Country</th>
-                            <td><?= e($respondent['country'] ?? '—') ?> (<?= e($respondent['country_code'] ?? '—') ?>)</td>
-                        </tr>
-                        <tr>
-                            <th>Region / City</th>
-                            <td><?= e($respondent['region_name'] ?? '—') ?>, <?= e($respondent['city'] ?? '—') ?></td>
-                        </tr>
-                        <tr>
-                            <th>Postal</th>
-                            <td><?= e($respondent['postal'] ?? '—') ?></td>
-                        </tr>
+                        <tr><th>Survey ID</th><td><?= e($surveyId) ?></td></tr>
+                        <tr><th>SGUID</th><td><?= e($sguid) ?></td></tr>
+                        <tr><th>IP Address</th><td><?= e($respondent['ip'] ?? '—') ?></td></tr>
+                        <tr><th>Country</th><td><?= e($respondent['country'] ?? '—') ?> (<?= e($respondent['country_code'] ?? '—') ?>)</td></tr>
+                        <tr><th>Region / City</th><td><?= e($respondent['region_name'] ?? '—') ?>, <?= e($respondent['city'] ?? '—') ?></td></tr>
+                        <tr><th>Postal</th><td><?= e($respondent['postal'] ?? '—') ?></td></tr>
                         <tr>
                             <th>Coordinates</th>
                             <td>
@@ -186,30 +83,21 @@
                                 <?php endif; ?>
                             </td>
                         </tr>
-                        <tr>
-                            <th>Timezone</th>
-                            <td><?= e($respondent['timezone'] ?? '—') ?></td>
-                        </tr>
-                        <tr>
-                            <th>ISP</th>
-                            <td><?= e($respondent['isp'] ?? '—') ?></td>
-                        </tr>
-                        <tr>
-                            <th>Connection</th>
-                            <td><?= e($respondent['connection_type'] ?? '—') ?></td>
-                        </tr>
+                        <tr><th>Timezone</th><td><?= e($respondent['timezone'] ?? '—') ?></td></tr>
+                        <tr><th>ISP</th><td><?= e($respondent['isp'] ?? '—') ?></td></tr>
+                        <tr><th>Connection</th><td><?= e($respondent['connection_type'] ?? '—') ?></td></tr>
                         <tr>
                             <th>VPN / Proxy / TOR</th>
-                            <td>
-                                <span class="<?= ($respondent['vpn_flag'] ?? 0) ? 'flag-yes' : 'flag-no' ?>">
+                            <td style="font-family:var(--font);">
+                                <span class="<?= ($respondent['vpn_flag'] ?? 0) ? 'aer-flag-yes' : 'aer-flag-no' ?>">
                                     VPN: <?= ($respondent['vpn_flag'] ?? 0) ? 'YES' : 'No' ?>
                                 </span>
                                 &nbsp;·&nbsp;
-                                <span class="<?= ($respondent['proxy_flag'] ?? 0) ? 'flag-yes' : 'flag-no' ?>">
+                                <span class="<?= ($respondent['proxy_flag'] ?? 0) ? 'aer-flag-yes' : 'aer-flag-no' ?>">
                                     Proxy: <?= ($respondent['proxy_flag'] ?? 0) ? 'YES' : 'No' ?>
                                 </span>
                                 &nbsp;·&nbsp;
-                                <span class="<?= ($respondent['tor_flag'] ?? 0) ? 'flag-yes' : 'flag-no' ?>">
+                                <span class="<?= ($respondent['tor_flag'] ?? 0) ? 'aer-flag-yes' : 'aer-flag-no' ?>">
                                     TOR: <?= ($respondent['tor_flag'] ?? 0) ? 'YES' : 'No' ?>
                                 </span>
                             </td>
@@ -219,6 +107,7 @@
             </div>
         </div>
     </div>
+
     <script>
     (function () {
         var btn = document.getElementById('copy-redirect-btn');
@@ -231,15 +120,13 @@
                 btn.textContent = 'Copied!';
                 btn.classList.add('copied');
                 resetTimer = setTimeout(function () {
-                    btn.textContent = 'Copy';
+                    btn.textContent = 'Copy URL';
                     btn.classList.remove('copied');
                 }, 2000);
             }
 
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(url).then(showCopied).catch(function () {
-                    fallbackCopy();
-                });
+                navigator.clipboard.writeText(url).then(showCopied).catch(fallbackCopy);
             } else {
                 fallbackCopy();
             }

@@ -91,6 +91,100 @@ function generateSguid(): string
 }
 
 /**
+ * Valid survey disposition codes returned from Forsta on exit redirects.
+ *
+ * @return string[]
+ */
+function getAllowedSurveyStatuses(): array
+{
+    return ['comp', 'term', 'quotafull'];
+}
+
+/**
+ * Validate and normalize a survey status from ?status= on the landing page.
+ *
+ * @param  string|null $status Raw value from Forsta redirect
+ * @return string|null Lowercase status code, or null if invalid
+ */
+function validateSurveyStatus(?string $status): ?string
+{
+    if ($status === null || $status === '') {
+        return null;
+    }
+
+    $status = strtolower(trim($status));
+
+    return in_array($status, getAllowedSurveyStatuses(), true) ? $status : null;
+}
+
+/**
+ * Validate SGUID format from Forsta return URL.
+ *
+ * Must match panel-generated values: sg_{24 hex chars}
+ *
+ * @param  string|null $sguid Raw value from ?sguid=
+ * @return string|null Sanitized SGUID, or null if invalid
+ */
+function validateSguid(?string $sguid): ?string
+{
+    if ($sguid === null || $sguid === '') {
+        return null;
+    }
+
+    $sguid = trim($sguid);
+
+    if (!preg_match('/^sg_[0-9a-f]{24}$/i', $sguid)) {
+        return null;
+    }
+
+    return strtolower($sguid);
+}
+
+/**
+ * Build the panel landing URL Forsta should redirect to after survey exit.
+ *
+ * URL format:
+ *   {LANDING_BASE_URL}/landing.php?src={surveyid}&sguid={sguid}&status={status}
+ *
+ * Configure this URL in Forsta for complete, terminate, and quota-full exits.
+ *
+ * @param string $surveyId Numeric Forsta project ID (src)
+ * @param string $sguid    Panel-generated respondent ID
+ * @param string $status   comp | term | quotafull
+ */
+function buildLandingUrl(string $surveyId, string $sguid, string $status): string
+{
+    $base = rtrim(LANDING_BASE_URL, '/');
+
+    return $base . '/landing.php?' . http_build_query([
+        'src'    => $surveyId,
+        'sguid'  => $sguid,
+        'status' => $status,
+    ]);
+}
+
+/**
+ * Validate an incentive email address from the landing page form.
+ *
+ * @param  string|null $email Raw value from POST
+ * @return string|null Normalized email, or null if invalid
+ */
+function validateIncentiveEmail(?string $email): ?string
+{
+    if ($email === null || $email === '') {
+        return null;
+    }
+
+    $email = trim($email);
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return null;
+    }
+
+    return strtolower($email);
+}
+
+/**
  * Collect incoming URL query parameters to forward to Forsta unchanged.
  *
  * Forwards ALL params from the router URL except internal router keys:
@@ -283,6 +377,117 @@ function resolveAdminMode(): array
     return ['mode' => null, 'key' => null];
 }
 
+/** Report portal session auth (duplicates + landing reports). */
+
+function startReportSession(): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start([
+            'cookie_httponly' => true,
+            'cookie_samesite' => 'Lax',
+            'use_strict_mode'   => true,
+        ]);
+    }
+}
+
+function validateReportUsername(string $username): ?string
+{
+    $username = trim($username);
+
+    if ($username === '' || strlen($username) > 64) {
+        return null;
+    }
+
+    if (!preg_match('/^[a-zA-Z0-9._-]+$/', $username)) {
+        return null;
+    }
+
+    return $username;
+}
+
+function buildReportPassword(string $username): string
+{
+    return $username . '@11#11';
+}
+
+function verifyReportCredentials(string $username, string $password): bool
+{
+    $username = validateReportUsername($username);
+    if ($username === null) {
+        return false;
+    }
+
+    return hash_equals(buildReportPassword($username), $password);
+}
+
+function isReportAuthenticated(): bool
+{
+    startReportSession();
+
+    return !empty($_SESSION['report_authenticated']) && !empty($_SESSION['report_user']);
+}
+
+function reportLogin(string $username): void
+{
+    startReportSession();
+    session_regenerate_id(true);
+    $_SESSION['report_authenticated'] = true;
+    $_SESSION['report_user']          = $username;
+}
+
+function requireReportAuth(): string
+{
+    startReportSession();
+
+    if (empty($_SESSION['report_authenticated']) || empty($_SESSION['report_user'])) {
+        redirect('login.php');
+    }
+
+    return (string) $_SESSION['report_user'];
+}
+
+function reportLogout(): void
+{
+    startReportSession();
+    $_SESSION = [];
+
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(
+            session_name(),
+            '',
+            time() - 42000,
+            $params['path'],
+            $params['domain'],
+            (bool) $params['secure'],
+            (bool) $params['httponly']
+        );
+    }
+
+    session_destroy();
+}
+
+/**
+ * Ensure report pages are only accessible from allowed admin regions.
+ */
+function requireReportRegionAccess(): void
+{
+    $ip  = getClientIp();
+    $geo = GeoLookup::lookup($ip);
+
+    if (!isAdminAccessAllowed($geo['country_code'])) {
+        Logger::warning('Report access blocked — country not permitted', [
+            'country_code' => $geo['country_code'],
+            'ip'           => $ip,
+        ]);
+
+        http_response_code(403);
+        $errorMessage = 'Report access is not available from your region.';
+        require VIEWS_DIR . '/error.php';
+        exit;
+    }
+}
+
 /**
  * Escape string for safe HTML output in view templates.
  *
@@ -380,4 +585,68 @@ function isAdminAccessAllowed(?string $countryCode): bool
     $code = strtoupper(trim($countryCode));
 
     return in_array($code, parseCountryList(ADMIN_ALLOWED_COUNTRIES), true);
+}
+
+/**
+ * Format a database cell for spreadsheet export.
+ */
+function formatExportCell(mixed $value): string
+{
+    if ($value === null) {
+        return '';
+    }
+
+    if (is_bool($value)) {
+        return $value ? 'Yes' : 'No';
+    }
+
+    return trim((string) $value);
+}
+
+/**
+ * Stream a UTF-8 CSV download (opens cleanly in Excel).
+ *
+ * @param  array<string,string>     $columns  db_key => column header
+ * @param  array<int,array<string,mixed>> $rows
+ */
+function streamCsvDownload(string $filename, array $columns, array $rows): never
+{
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    header('Pragma: no-cache');
+
+    echo "\xEF\xBB\xBF";
+
+    $out = fopen('php://output', 'w');
+    if ($out === false) {
+        throw new RuntimeException('Unable to open export stream.');
+    }
+
+    fputcsv($out, array_values($columns));
+
+    foreach ($rows as $row) {
+        $line = [];
+        foreach (array_keys($columns) as $key) {
+            $line[] = formatExportCell($row[$key] ?? '');
+        }
+        fputcsv($out, $line);
+    }
+
+    fclose($out);
+    exit;
+}
+
+/**
+ * Build export URL preserving current report filters.
+ *
+ * @param  array<string,mixed> $queryParams
+ */
+function buildReportExportUrl(string $script, array $queryParams): string
+{
+    $params             = $queryParams;
+    $params['download'] = '1';
+    unset($params['admin']);
+
+    return $script . '?' . http_build_query($params);
 }

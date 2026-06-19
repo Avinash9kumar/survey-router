@@ -3,9 +3,9 @@
  * AER Survey Panel Router — Duplicate Attempts Report
  * ====================================================
  *
- * Admin-only page with filters for IP, Survey ID, Location, Fraud Flags, SGUID.
+ * Admin-only page with filters for Survey ID, IP, Fraud Flags, SGUID.
  *
- * URL: duplicates.php?admin=AQAdmin&filter_ip=...&filter_surveyid=...
+ * URL: duplicates.php?filter_ip=...&filter_surveyid=...
  */
 
 declare(strict_types=1);
@@ -25,7 +25,6 @@ require_once INCLUDES_DIR . '/RespondentService.php';
  * @return array{
  *   ip: string,
  *   surveyid: string|null,
- *   location: string,
  *   fraud: string,
  *   participation: string
  * }
@@ -50,7 +49,6 @@ function parseDuplicateFilters(): array
     return [
         'ip'            => trim((string) ($_GET['filter_ip'] ?? '')),
         'surveyid'      => $surveyid,
-        'location'      => trim((string) ($_GET['filter_location'] ?? '')),
         'fraud'         => $fraud,
         'participation' => trim((string) ($_GET['filter_participation'] ?? '')),
     ];
@@ -61,42 +59,24 @@ function duplicateFiltersActive(array $filters): bool
 {
     return ($filters['ip'] ?? '') !== ''
         || ($filters['surveyid'] ?? null) !== null
-        || ($filters['location'] ?? '') !== ''
         || ($filters['fraud'] ?? '') !== ''
         || ($filters['participation'] ?? '') !== '';
 }
 
 try {
-    $admin = resolveAdminMode();
-
-    if ($admin['mode'] === null) {
-        http_response_code(403);
-        $errorMessage = 'Only administrators can access this page.';
-        require VIEWS_DIR . '/error.php';
-        exit;
-    }
-
-    $ip  = getClientIp();
-    $geo = GeoLookup::lookup($ip);
-
-    if (!isAdminAccessAllowed($geo['country_code'])) {
-        Logger::warning('Duplicate report blocked — country not permitted', [
-            'country_code' => $geo['country_code'],
-            'ip'           => $ip,
-        ]);
-
-        http_response_code(403);
-        $errorMessage = 'Admin access is not available from your region.';
-        require VIEWS_DIR . '/error.php';
-        exit;
-    }
+    $reportUser = requireReportAuth();
+    requireReportRegionAccess();
 
     $filters       = parseDuplicateFilters();
     $filtersActive = duplicateFiltersActive($filters);
 
+    if (isset($_GET['download']) && (string) $_GET['download'] === '1') {
+        RespondentService::exportDuplicateReport($filters);
+    }
+
     $duplicates    = RespondentService::getDuplicateReport($filters, 500);
-    $summary       = RespondentService::getDuplicateSummary($filters);
     $surveyOptions = RespondentService::getDuplicateSurveyIds();
+    $exportUrl     = buildReportExportUrl('duplicates.php', $_GET);
 
     require VIEWS_DIR . '/duplicates_report.php';
 

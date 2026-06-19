@@ -2,93 +2,65 @@
 /**
  * Duplicate Attempts Report View
  *
- * Variables: $admin, $duplicates, $summary, $filters, $filtersActive, $surveyOptions
+ * Variables: $reportUser, $duplicates, $filters, $filtersActive, $surveyOptions, $exportUrl
  */
+
+$pageTitle = 'Duplicate Report — AE Research';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Duplicate Report — AER Survey Router</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <?php require __DIR__ . '/partials/head.php'; ?>
     <style>
-        body { background: #eef1f5; }
-        .page-header { background: linear-gradient(135deg, #4a1a2a 0%, #7a2d4a 100%); color: #fff; }
-        .stat-card { border: none; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
-        .stat-value { font-size: 1.75rem; font-weight: 700; }
-        .table-duplicates { font-size: .875rem; }
-        .table-duplicates th { background: #f8f9fa; white-space: nowrap; vertical-align: middle; }
-        .table-duplicates td { vertical-align: middle; }
-        .mono { font-family: Consolas, Monaco, monospace; }
-        .flag-yes { color: #dc3545; font-weight: 700; }
-        .flag-no { color: #198754; }
-        .filter-label { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; color: #6c757d; }
+        .report-main { padding: 28px 0 48px; }
+        .report-meta { font-size: 12px; color: rgba(255,255,255,.75); margin-top: 6px; }
+        .table-sub { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+        .table-sub strong { color: var(--text); }
     </style>
 </head>
-<body>
-    <div class="page-header py-4 mb-4">
-        <div class="container">
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                <div>
-                    <h1 class="h4 mb-1">Duplicate Attempts Report</h1>
-                    <span class="badge bg-light text-dark"><?= e($admin['mode']) ?> Admin</span>
-                    <?php if ($filtersActive): ?>
-                        <span class="badge bg-warning text-dark ms-1">Filtered</span>
-                    <?php else: ?>
-                        <span class="badge bg-secondary ms-1">All Records</span>
-                    <?php endif; ?>
-                </div>
-                <div class="text-end opacity-75">
-                    <small><?= date('Y-m-d H:i:s T') ?></small>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="container pb-5">
-        <div class="row g-3 mb-4">
-            <div class="col-md-4">
-                <div class="card stat-card">
-                    <div class="card-body">
-                        <div class="text-muted small">Total Duplicate Attempts</div>
-                        <div class="stat-value text-danger"><?= number_format($summary['total_attempts']) ?></div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="card stat-card">
-                    <div class="card-body">
-                        <div class="text-muted small">Unique IPs</div>
-                        <div class="stat-value"><?= number_format($summary['unique_ips']) ?></div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="card stat-card">
-                    <div class="card-body">
-                        <div class="text-muted small">Surveys Affected</div>
-                        <div class="stat-value"><?= number_format($summary['unique_surveys']) ?></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="card mb-4">
-            <div class="card-header bg-white"><strong>Filters</strong></div>
-            <div class="card-body">
-                <form method="get">
-                    <input type="hidden" name="admin" value="<?= e($admin['key']) ?>">
-                    <div class="row g-3 align-items-end">
-                        <div class="col-md-6 col-lg">
-                            <label class="filter-label">IP Address</label>
-                            <input type="text" name="filter_ip" class="form-control form-control-sm mono"
-                                   value="<?= e($filters['ip']) ?>" placeholder="e.g. 192.168 or full IP">
+<body class="aer-bg-admin aer-page-top">
+    <header class="aer-admin-header">
+        <div class="aer-container" style="padding-top:0;padding-bottom:0;">
+            <div class="aer-admin-header-inner">
+                <div class="aer-admin-header-left">
+                    <div class="aer-brand-mark" style="width:34px;height:34px;font-size:12px;">AE</div>
+                    <div>
+                        <h1>Duplicate Attempts Report</h1>
+                        <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                            <span class="aer-badge brand" style="background:rgba(255,255,255,.15);color:#fff;border:none;">
+                                <?= e($reportUser) ?>
+                            </span>
+                            <?php if ($filtersActive): ?>
+                                <span class="aer-badge warning" style="background:rgba(251,191,36,.25);color:#fde68a;border:none;">Filtered</span>
+                            <?php else: ?>
+                                <span class="aer-badge neutral" style="background:rgba(255,255,255,.1);color:rgba(255,255,255,.8);border-color:rgba(255,255,255,.2);">All Records</span>
+                            <?php endif; ?>
+                            <span class="report-meta"><?= date('M j, Y · H:i T') ?></span>
                         </div>
-                        <div class="col-md-6 col-lg">
-                            <label class="filter-label">Survey ID</label>
-                            <select name="filter_surveyid" class="form-select form-select-sm mono">
-                                <option value="all" <?= ($filters['surveyid'] ?? null) === null ? 'selected' : '' ?>>All</option>
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <a href="reports.php" class="aer-btn aer-btn-ghost aer-btn-sm">All Reports</a>
+                    <a href="landing_report.php" class="aer-btn aer-btn-ghost aer-btn-sm">Landing Report</a>
+                    <a href="logout.php" class="aer-btn aer-btn-ghost aer-btn-sm">Sign Out</a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="aer-container report-main">
+        <div class="aer-card-flat" style="margin-bottom:24px;">
+            <div class="aer-section-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <span>Filters</span>
+                <a href="<?= e($exportUrl) ?>" class="aer-btn aer-btn-secondary aer-btn-sm">Download Excel</a>
+            </div>
+            <div class="aer-filters">
+                <form method="get">
+                    <div class="aer-filter-grid">
+                        <div>
+                            <label class="aer-filter-label">Survey ID</label>
+                            <select name="filter_surveyid" class="aer-select aer-mono">
+                                <option value="all" <?= ($filters['surveyid'] ?? null) === null ? 'selected' : '' ?>>All surveys</option>
                                 <?php foreach ($surveyOptions as $sid): ?>
                                     <option value="<?= e($sid) ?>" <?= ($filters['surveyid'] ?? null) === $sid ? 'selected' : '' ?>>
                                         <?= e($sid) ?>
@@ -96,14 +68,14 @@
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-md-6 col-lg">
-                            <label class="filter-label">Location</label>
-                            <input type="text" name="filter_location" class="form-control form-control-sm"
-                                   value="<?= e($filters['location']) ?>" placeholder="Country, city, region…">
+                        <div>
+                            <label class="aer-filter-label">IP Address</label>
+                            <input type="text" name="filter_ip" class="aer-input aer-mono"
+                                   value="<?= e($filters['ip']) ?>" placeholder="e.g. 192.168 or full IP">
                         </div>
-                        <div class="col-md-6 col-lg">
-                            <label class="filter-label">Fraud Flags</label>
-                            <select name="filter_fraud" class="form-select form-select-sm">
+                        <div>
+                            <label class="aer-filter-label">Fraud Flags</label>
+                            <select name="filter_fraud" class="aer-select">
                                 <option value="" <?= $filters['fraud'] === '' ? 'selected' : '' ?>>All</option>
                                 <option value="vpn" <?= $filters['fraud'] === 'vpn' ? 'selected' : '' ?>>VPN = Yes</option>
                                 <option value="proxy" <?= $filters['fraud'] === 'proxy' ? 'selected' : '' ?>>Proxy = Yes</option>
@@ -111,15 +83,14 @@
                                 <option value="any" <?= $filters['fraud'] === 'any' ? 'selected' : '' ?>>Any flag = Yes</option>
                             </select>
                         </div>
-                        <div class="col-md-6 col-lg">
-                            <label class="filter-label">Original Participation (SGUID)</label>
-                            <input type="text" name="filter_participation" class="form-control form-control-sm mono"
+                        <div>
+                            <label class="aer-filter-label">Original SGUID</label>
+                            <input type="text" name="filter_participation" class="aer-input aer-mono"
                                    value="<?= e($filters['participation']) ?>" placeholder="sg_…">
                         </div>
-                        <div class="col-12 col-lg-auto d-flex gap-2">
-                            <button type="submit" class="btn btn-sm btn-primary">Apply Filters</button>
-                            <a href="duplicates.php?admin=<?= e(rawurlencode($admin['key'])) ?>"
-                               class="btn btn-sm btn-outline-secondary">Clear All</a>
+                        <div class="aer-filter-actions">
+                            <button type="submit" class="aer-btn aer-btn-primary aer-btn-sm">Apply Filters</button>
+                            <a href="duplicates.php" class="aer-btn aer-btn-secondary aer-btn-sm">Clear All</a>
                         </div>
                     </div>
                 </form>
@@ -127,62 +98,65 @@
         </div>
 
         <?php if (empty($duplicates)): ?>
-            <div class="alert alert-success">No duplicate attempts match your filters.</div>
-        <?php else: ?>
-            <div class="card">
-                <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <strong>Duplicate Log</strong>
-                    <span class="text-muted small">Showing <?= count($duplicates) ?> most recent</span>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover table-duplicates mb-0">
-                            <thead>
-                                <tr>
-                                    <th>IP Address</th>
-                                    <th>Survey ID</th>
-                                    <th>Location</th>
-                                    <th>Fraud Flags</th>
-                                    <th>Original Participation</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($duplicates as $row): ?>
-                                <tr>
-                                    <td class="mono"><?= e($row['ip']) ?></td>
-                                    <td class="mono"><?= e($row['surveyid']) ?></td>
-                                    <td>
-                                        <div><strong><?= e($row['country'] ?? '—') ?></strong> (<?= e($row['country_code'] ?? '—') ?>)</div>
-                                        <div><?= e($row['region_name'] ?? '—') ?>, <?= e($row['city'] ?? '—') ?></div>
-                                        <div class="text-muted small"><?= e($row['postal'] ?? '—') ?></div>
-                                        <?php if ($row['latitude'] !== null && $row['longitude'] !== null): ?>
-                                        <div class="text-muted small"><?= e((string) $row['latitude']) ?>, <?= e((string) $row['longitude']) ?></div>
-                                        <?php endif; ?>
-                                        <div class="text-muted small"><?= e($row['timezone'] ?? '—') ?></div>
-                                    </td>
-                                    <td>
-                                        <div>VPN: <span class="<?= ($row['vpn_flag'] ?? 0) ? 'flag-yes' : 'flag-no' ?>"><?= ($row['vpn_flag'] ?? 0) ? 'YES' : 'No' ?></span></div>
-                                        <div>Proxy: <span class="<?= ($row['proxy_flag'] ?? 0) ? 'flag-yes' : 'flag-no' ?>"><?= ($row['proxy_flag'] ?? 0) ? 'YES' : 'No' ?></span></div>
-                                        <div>TOR: <span class="<?= ($row['tor_flag'] ?? 0) ? 'flag-yes' : 'flag-no' ?>"><?= ($row['tor_flag'] ?? 0) ? 'YES' : 'No' ?></span></div>
-                                    </td>
-                                    <td>
-                                        <?php if (!empty($row['original_sguid'])): ?>
-                                            <div class="mono small"><?= e($row['original_sguid']) ?></div>
-                                            <div class="text-muted small"><?= e($row['first_participation_at'] ?? '—') ?></div>
-                                        <?php else: ?>
-                                            <span class="text-muted">—</span>
-                                        <?php endif; ?>
-                                    </td>
-                                </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
+            <div class="aer-card-flat">
+                <div class="aer-empty">
+                    <div class="aer-empty-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
+                        </svg>
                     </div>
+                    <h2 class="aer-title-sm" style="margin-bottom:8px;">No duplicates found</h2>
+                    <p style="margin:0;color:var(--text-muted);font-size:14px;">No duplicate attempts match your current filters.</p>
+                </div>
+            </div>
+        <?php else: ?>
+            <div class="aer-card-flat">
+                <div class="aer-section-header" style="display:flex;justify-content:space-between;align-items:center;">
+                    <span>Duplicate Log</span>
+                    <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--text-muted);">
+                        <?= count($duplicates) ?> most recent
+                    </span>
+                </div>
+                <div class="aer-table-wrap">
+                    <table class="aer-report-table">
+                        <thead>
+                            <tr>
+                                <th>IP Address</th>
+                                <th>Survey</th>
+                                <th>Location</th>
+                                <th>Fraud Flags</th>
+                                <th>Original Participation</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($duplicates as $row): ?>
+                            <tr>
+                                <td class="aer-mono"><?= e($row['ip']) ?></td>
+                                <td class="aer-mono"><?= e($row['surveyid']) ?></td>
+                                <td>
+                                    <div class="table-sub"><strong><?= e($row['country'] ?? '—') ?></strong> (<?= e($row['country_code'] ?? '—') ?>)</div>
+                                    <div class="table-sub"><?= e($row['region_name'] ?? '—') ?>, <?= e($row['city'] ?? '—') ?></div>
+                                </td>
+                                <td>
+                                    <div class="table-sub">VPN: <span class="<?= ($row['vpn_flag'] ?? 0) ? 'aer-flag-yes' : 'aer-flag-no' ?>"><?= ($row['vpn_flag'] ?? 0) ? 'YES' : 'No' ?></span></div>
+                                    <div class="table-sub">Proxy: <span class="<?= ($row['proxy_flag'] ?? 0) ? 'aer-flag-yes' : 'aer-flag-no' ?>"><?= ($row['proxy_flag'] ?? 0) ? 'YES' : 'No' ?></span></div>
+                                    <div class="table-sub">TOR: <span class="<?= ($row['tor_flag'] ?? 0) ? 'aer-flag-yes' : 'aer-flag-no' ?>"><?= ($row['tor_flag'] ?? 0) ? 'YES' : 'No' ?></span></div>
+                                </td>
+                                <td>
+                                    <?php if (!empty($row['original_sguid'])): ?>
+                                        <div class="aer-mono" style="font-size:12px;"><?= e($row['original_sguid']) ?></div>
+                                        <div class="table-sub"><?= e($row['first_participation_at'] ?? '—') ?></div>
+                                    <?php else: ?>
+                                        <span style="color:var(--text-light);">—</span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         <?php endif; ?>
     </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

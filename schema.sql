@@ -79,10 +79,15 @@ CREATE TABLE IF NOT EXISTS `survey_participation` (
     `surveyid`      VARCHAR(20)  NOT NULL,
     `sguid`         VARCHAR(64)  NOT NULL,
     `redirect_url`  TEXT         NOT NULL,
-    `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `status`              VARCHAR(20)  DEFAULT NULL,
+    `returned_at`         DATETIME     DEFAULT NULL,
+    `incentive_email`     VARCHAR(255) DEFAULT NULL,
+    `email_submitted_at`  DATETIME     DEFAULT NULL,
+    `created_at`          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     KEY `idx_participation_respondent` (`respondent_id`),
     KEY `idx_participation_surveyid` (`surveyid`),
+    UNIQUE KEY `uk_participation_sguid` (`sguid`),
     UNIQUE KEY `uk_participation_respondent_survey` (`respondent_id`, `surveyid`),
     CONSTRAINT `fk_participation_respondent`
         FOREIGN KEY (`respondent_id`) REFERENCES `respondents` (`id`)

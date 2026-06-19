@@ -3,39 +3,52 @@
  * Error View — Survey Router
  * ==========================
  *
- * Generic error page included by router.php on validation failures,
- * country blocks, admin access denied, or unhandled exceptions.
- *
- * Variable provided by router.php:
- *   $errorMessage — Human-readable error text (always escaped with e())
+ * Variable: $errorMessage
  */
+
+if (!function_exists('e')) {
+    function e(?string $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+$pageTitle = 'Unable to Continue — AE Research';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Survey Router — Error</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body { background: #f4f6f9; min-height: 100vh; display: flex; align-items: center; }
-        .error-card { max-width: 520px; margin: 0 auto; border: none; box-shadow: 0 4px 24px rgba(0,0,0,.08); }
-    </style>
+    <?php require __DIR__ . '/partials/head.php'; ?>
 </head>
-<body>
-    <div class="container">
-        <div class="card error-card">
-            <div class="card-body p-4 p-md-5 text-center">
-                <div class="text-danger mb-3">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" fill="currentColor" viewBox="0 0 16 16">
-                        <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/>
-                        <path d="M7.002 11a1 1 0 1 1 2 0 1 1 0 0 1-2 0M7.1 4.995a.905.905 0 1 1 1.8 0l-.35 3.507a.552.552 0 0 1-1.1 0z"/>
+<body class="aer-bg">
+    <div class="aer-page">
+        <div class="aer-brand">
+            <div class="aer-brand-mark">AE</div>
+            <div class="aer-brand-text">AE Research <span>· Survey Panel</span></div>
+        </div>
+
+        <div class="aer-card aer-container-narrow">
+            <div class="aer-card-accent danger"></div>
+            <div class="aer-card-body aer-text-center">
+                <div class="aer-icon-wrap danger aer-animate-in" style="margin-left:auto;margin-right:auto;">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"/>
                     </svg>
                 </div>
-                <h1 class="h4 mb-3">Unable to Continue</h1>
-                <p class="text-muted mb-0"><?= e($errorMessage ?? 'An unexpected error occurred.') ?></p>
+
+                <h1 class="aer-title">Unable to Continue</h1>
+                <p class="aer-lead" style="margin-bottom: 0;">
+                    <?= e($errorMessage ?? 'An unexpected error occurred.') ?>
+                </p>
+
+                <div class="aer-info-box" style="margin-top: 28px; text-align: left;">
+                    Need assistance? Contact
+                    <a href="mailto:surveys@ae-research.com">surveys@ae-research.com</a>
+                </div>
             </div>
         </div>
+
+        <p class="aer-footer-note">&copy; <?= date('Y') ?> AE Research. All responses are confidential.</p>
     </div>
 </body>
 </html>

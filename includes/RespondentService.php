@@ -266,6 +266,148 @@ class RespondentService
     }
 
     /**
+     * Look up a participation record by SGUID issued by the panel router.
+     *
+     * Used when respondents return from Forsta to validate the link is genuine.
+     *
+     * @param  string $sguid Panel-generated SGUID from ?sguid=
+     * @return array<string,mixed>|null Full survey_participation row, or null
+     */
+    public static function findParticipationBySguid(string $sguid): ?array
+    {
+        return Database::fetchOne(
+            'SELECT * FROM survey_participation WHERE sguid = ? LIMIT 1',
+            [$sguid]
+        );
+    }
+
+    /**
+     * Record survey exit status when a valid respondent returns from Forsta.
+     *
+     * @param  string $sguid  Valid panel SGUID
+     * @param  string $status comp | term | quotafull
+     * @return bool True when a row was updated
+     */
+    public static function recordReturnStatus(string $sguid, string $status): bool
+    {
+        $updated = Database::execute(
+            'UPDATE survey_participation
+             SET status = ?, returned_at = NOW()
+             WHERE sguid = ?',
+            [$status, $sguid]
+        );
+
+        if ($updated > 0) {
+            Logger::info('Survey return recorded', [
+                'sguid'  => $sguid,
+                'status' => $status,
+            ]);
+        }
+
+        return $updated > 0;
+    }
+
+    /**
+     * Read a saved incentive email for a participation record.
+     *
+     * @param  string $sguid Panel SGUID
+     * @return string|null Normalized email when stored and valid, otherwise null
+     */
+    public static function getSavedIncentiveEmail(string $sguid): ?string
+    {
+        $row = Database::fetchOne(
+            'SELECT incentive_email FROM survey_participation WHERE sguid = ? LIMIT 1',
+            [$sguid]
+        );
+
+        if ($row === null) {
+            return null;
+        }
+
+        $email = trim((string) ($row['incentive_email'] ?? ''));
+
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return null;
+        }
+
+        return strtolower($email);
+    }
+
+    /**
+     * Check whether an incentive email has been saved for this SGUID.
+     */
+    public static function hasIncentiveEmail(string $sguid): bool
+    {
+        return self::getSavedIncentiveEmail($sguid) !== null;
+    }
+
+    /**
+     * Store incentive email for a valid completed survey return.
+     *
+     * Uses a transaction, verifies the row exists, writes the email, then
+     * re-reads the row to confirm persistence before committing.
+     *
+     * @param  string $sguid Valid panel SGUID
+     * @param  string $email Validated email address
+     * @throws RuntimeException When the record is missing or save cannot be verified
+     * @throws PDOException On database errors
+     */
+    public static function recordIncentiveEmail(string $sguid, string $email): void
+    {
+        Database::beginTransaction();
+
+        try {
+            $row = Database::fetchOne(
+                'SELECT id, incentive_email FROM survey_participation WHERE sguid = ? LIMIT 1 FOR UPDATE',
+                [$sguid]
+            );
+
+            if ($row === null) {
+                throw new RuntimeException('Participation record not found for SGUID');
+            }
+
+            $existing = trim((string) ($row['incentive_email'] ?? ''));
+
+            if ($existing !== '') {
+                if (strtolower($existing) === strtolower($email)) {
+                    Database::commit();
+                    return;
+                }
+
+                throw new RuntimeException('Incentive email already recorded for this participation');
+            }
+
+            $updated = Database::execute(
+                'UPDATE survey_participation
+                 SET incentive_email = ?, email_submitted_at = NOW()
+                 WHERE sguid = ?
+                   AND (incentive_email IS NULL OR incentive_email = \'\')',
+                [$email, $sguid]
+            );
+
+            if ($updated === 0) {
+                throw new RuntimeException('Incentive email was not saved');
+            }
+
+            $saved = self::getSavedIncentiveEmail($sguid);
+
+            if ($saved === null || $saved !== strtolower($email)) {
+                throw new RuntimeException('Incentive email verification failed after save');
+            }
+
+            Database::commit();
+
+            Logger::info('Incentive email recorded', [
+                'sguid' => $sguid,
+                'email' => $email,
+            ]);
+        } catch (Throwable $e) {
+            Database::rollback();
+            throw $e;
+        }
+    }
+
+    /**
      * Get all survey participation records for a respondent (newest first).
      *
      * Used for admin/history display if needed in future.
@@ -285,12 +427,19 @@ class RespondentService
     }
 
     /**
+     * Escape user input for SQL LIKE patterns.
+     */
+    private static function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    /**
      * Build WHERE clause for duplicate report filters.
      *
      * @param  array{
      *   ip?: string,
      *   surveyid?: string|null,
-     *   location?: string,
      *   fraud?: string,
      *   participation?: string
      * } $filters
@@ -309,15 +458,6 @@ class RespondentService
         if (!empty($filters['surveyid'])) {
             $conditions[] = 'da.surveyid = ?';
             $params[]     = $filters['surveyid'];
-        }
-
-        if (!empty($filters['location'])) {
-            $conditions[] = '(
-                r.country LIKE ? OR r.country_code LIKE ? OR r.region_name LIKE ?
-                OR r.city LIKE ? OR r.postal LIKE ? OR da.country LIKE ? OR da.city LIKE ?
-            )';
-            $loc      = '%' . $filters['location'] . '%';
-            $params   = array_merge($params, array_fill(0, 7, $loc));
         }
 
         if (!empty($filters['fraud'])) {
@@ -346,7 +486,6 @@ class RespondentService
      * @param  array{
      *   ip?: string,
      *   surveyid?: string|null,
-     *   location?: string,
      *   fraud?: string,
      *   participation?: string
      * }  $filters Column filters (empty = show all)
@@ -355,7 +494,7 @@ class RespondentService
      */
     public static function getDuplicateReport(array $filters = [], int $limit = 500): array
     {
-        $limit = max(1, min($limit, 2000));
+        $limit = max(1, min($limit, 50000));
 
         [$where, $params] = self::buildDuplicateFilterWhere($filters);
 
@@ -450,5 +589,313 @@ class RespondentService
         );
 
         return array_map(static fn(array $row): string => (string) $row['surveyid'], $rows);
+    }
+
+    /**
+     * Build WHERE clause for landing return report filters.
+     *
+     * @param  array{
+     *   ip?: string,
+     *   surveyid?: string|null,
+     *   location?: string,
+     *   status?: string,
+     *   sguid?: string,
+     *   email?: string
+     * } $filters
+     * @return array{0: string, 1: array<int|string,mixed>}
+     */
+    private static function buildLandingFilterWhere(array $filters): array
+    {
+        $conditions = [];
+        $params     = [];
+
+        if (!empty($filters['ip'])) {
+            $conditions[] = 'r.ip LIKE ?';
+            $params[]     = '%' . self::escapeLike($filters['ip']) . '%';
+        }
+
+        if (!empty($filters['surveyid'])) {
+            $conditions[] = 'sp.surveyid = ?';
+            $params[]     = $filters['surveyid'];
+        }
+
+        if (!empty($filters['sguid'])) {
+            $conditions[] = 'sp.sguid LIKE ?';
+            $params[]     = '%' . self::escapeLike($filters['sguid']) . '%';
+        }
+
+        if (!empty($filters['location'])) {
+            $conditions[] = '(
+                r.country LIKE ? OR r.country_code LIKE ? OR r.region_name LIKE ?
+                OR r.city LIKE ? OR r.postal LIKE ?
+            )';
+            $loc    = '%' . self::escapeLike($filters['location']) . '%';
+            $params = array_merge($params, array_fill(0, 5, $loc));
+        }
+
+        if (!empty($filters['status'])) {
+            $conditions[] = match ($filters['status']) {
+                'pending'   => '(sp.status IS NULL OR sp.status = \'\')',
+                'comp'      => 'sp.status = ?',
+                'term'      => 'sp.status = ?',
+                'quotafull' => 'sp.status = ?',
+                default     => '1=1',
+            };
+            if (in_array($filters['status'], ['comp', 'term', 'quotafull'], true)) {
+                $params[] = $filters['status'];
+            }
+        }
+
+        if (!empty($filters['email'])) {
+            $conditions[] = 'sp.incentive_email LIKE ?';
+            $params[]     = '%' . self::escapeLike($filters['email']) . '%';
+        }
+
+        $where = $conditions !== [] ? ' WHERE ' . implode(' AND ', $conditions) : '';
+
+        return [$where, $params];
+    }
+
+    /**
+     * Landing return report — participations joined with respondent GEO data.
+     *
+     * @param  array{
+     *   ip?: string,
+     *   surveyid?: string|null,
+     *   location?: string,
+     *   status?: string,
+     *   sguid?: string,
+     *   email?: string
+     * }  $filters
+     * @return array<int,array<string,mixed>>
+     */
+    public static function getLandingReport(array $filters = [], int $limit = 500): array
+    {
+        $limit = max(1, min($limit, 50000));
+        [$where, $params] = self::buildLandingFilterWhere($filters);
+
+        $sql = 'SELECT
+            sp.id AS participation_id,
+            sp.surveyid,
+            sp.sguid,
+            sp.status,
+            sp.returned_at,
+            sp.incentive_email,
+            sp.email_submitted_at,
+            sp.redirect_url,
+            sp.created_at AS sent_at,
+            r.id AS respondent_id,
+            r.ip,
+            r.country,
+            r.country_code,
+            r.region_name,
+            r.city,
+            r.postal,
+            r.latitude,
+            r.longitude,
+            r.timezone,
+            r.isp,
+            r.organization_name,
+            r.asn_number,
+            r.connection_type,
+            r.vpn_flag,
+            r.proxy_flag,
+            r.tor_flag,
+            r.browser,
+            r.language_header,
+            r.user_agent,
+            r.referer,
+            r.first_seen,
+            r.last_seen,
+            r.total_surveys,
+            r.duplicate_attempts
+        FROM survey_participation sp
+        INNER JOIN respondents r ON r.id = sp.respondent_id'
+        . $where
+        . ' ORDER BY COALESCE(sp.returned_at, sp.created_at) DESC LIMIT ' . $limit;
+
+        return Database::fetchAll($sql, $params);
+    }
+
+    /**
+     * Summary counts for landing return report.
+     *
+     * @param  array<string,mixed> $filters
+     * @return array{
+     *   total: int,
+     *   returned: int,
+     *   pending: int,
+     *   comp: int,
+     *   term: int,
+     *   quotafull: int,
+     *   emails: int
+     * }
+     */
+    public static function getLandingSummary(array $filters = []): array
+    {
+        [$where, $params] = self::buildLandingFilterWhere($filters);
+
+        $totals = Database::fetchOne(
+            'SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN sp.status IS NOT NULL AND sp.status != \'\' THEN 1 ELSE 0 END) AS returned,
+                SUM(CASE WHEN sp.status IS NULL OR sp.status = \'\' THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN sp.status = \'comp\' THEN 1 ELSE 0 END) AS comp,
+                SUM(CASE WHEN sp.status = \'term\' THEN 1 ELSE 0 END) AS term,
+                SUM(CASE WHEN sp.status = \'quotafull\' THEN 1 ELSE 0 END) AS quotafull,
+                SUM(CASE WHEN sp.incentive_email IS NOT NULL AND sp.incentive_email != \'\' THEN 1 ELSE 0 END) AS emails
+             FROM survey_participation sp
+             INNER JOIN respondents r ON r.id = sp.respondent_id'
+            . $where,
+            $params
+        );
+
+        return [
+            'total'      => (int) ($totals['total'] ?? 0),
+            'returned'   => (int) ($totals['returned'] ?? 0),
+            'pending'    => (int) ($totals['pending'] ?? 0),
+            'comp'       => (int) ($totals['comp'] ?? 0),
+            'term'       => (int) ($totals['term'] ?? 0),
+            'quotafull'  => (int) ($totals['quotafull'] ?? 0),
+            'emails'     => (int) ($totals['emails'] ?? 0),
+        ];
+    }
+
+    /**
+     * Distinct survey IDs in survey_participation (for filter dropdown).
+     *
+     * @return string[]
+     */
+    public static function getLandingSurveyIds(): array
+    {
+        $rows = Database::fetchAll(
+            'SELECT DISTINCT surveyid FROM survey_participation ORDER BY surveyid ASC'
+        );
+
+        return array_map(static fn(array $row): string => (string) $row['surveyid'], $rows);
+    }
+
+    /**
+     * @return array<string,string>
+     */
+    public static function duplicateExportColumns(): array
+    {
+        return [
+            'duplicate_id'               => 'Duplicate ID',
+            'surveyid'                   => 'Survey ID',
+            'ip'                         => 'IP Address',
+            'attempted_at'               => 'Attempted At',
+            'attempt_country'            => 'Attempt Country',
+            'attempt_city'               => 'Attempt City',
+            'attempt_isp'                => 'Attempt ISP',
+            'respondent_id'              => 'Respondent ID',
+            'country_code'               => 'Country Code',
+            'country'                    => 'Country',
+            'region_name'                => 'Region',
+            'city'                       => 'City',
+            'postal'                     => 'Postal',
+            'latitude'                   => 'Latitude',
+            'longitude'                  => 'Longitude',
+            'timezone'                   => 'Timezone',
+            'isp'                        => 'ISP',
+            'organization_name'          => 'Organization',
+            'asn_number'                 => 'ASN',
+            'connection_type'            => 'Connection Type',
+            'vpn_flag'                   => 'VPN',
+            'proxy_flag'                 => 'Proxy',
+            'tor_flag'                   => 'TOR',
+            'browser'                    => 'Browser',
+            'language_header'            => 'Language',
+            'user_agent'                 => 'User Agent',
+            'referer'                    => 'Referer',
+            'first_seen'                 => 'First Seen',
+            'last_seen'                  => 'Last Seen',
+            'total_surveys'              => 'Total Surveys',
+            'respondent_duplicate_total' => 'Respondent Duplicate Total',
+            'original_sguid'             => 'Original SGUID',
+            'first_participation_at'     => 'First Participation At',
+            'original_redirect_url'      => 'Original Redirect URL',
+        ];
+    }
+
+    /**
+     * @return array<string,string>
+     */
+    public static function landingExportColumns(): array
+    {
+        return [
+            'participation_id'   => 'Participation ID',
+            'surveyid'           => 'Survey ID',
+            'sguid'              => 'SGUID',
+            'status'             => 'Return Status',
+            'returned_at'        => 'Returned At',
+            'incentive_email'    => 'Email',
+            'email_submitted_at' => 'Email Submitted At',
+            'redirect_url'       => 'Redirect URL',
+            'sent_at'            => 'Sent At',
+            'respondent_id'      => 'Respondent ID',
+            'ip'                 => 'IP Address',
+            'country_code'       => 'Country Code',
+            'country'            => 'Country',
+            'region_name'        => 'Region',
+            'city'               => 'City',
+            'postal'             => 'Postal',
+            'latitude'           => 'Latitude',
+            'longitude'          => 'Longitude',
+            'timezone'           => 'Timezone',
+            'isp'                => 'ISP',
+            'organization_name'  => 'Organization',
+            'asn_number'         => 'ASN',
+            'connection_type'    => 'Connection Type',
+            'vpn_flag'           => 'VPN',
+            'proxy_flag'         => 'Proxy',
+            'tor_flag'           => 'TOR',
+            'browser'            => 'Browser',
+            'language_header'    => 'Language',
+            'user_agent'         => 'User Agent',
+            'referer'            => 'Referer',
+            'first_seen'         => 'First Seen',
+            'last_seen'          => 'Last Seen',
+            'total_surveys'      => 'Total Surveys',
+            'duplicate_attempts' => 'Duplicate Attempts',
+        ];
+    }
+
+    /** @param array<string,mixed> $filters */
+    public static function exportDuplicateReport(array $filters): never
+    {
+        $rows = self::getDuplicateReport($filters, 50000);
+        $rows = array_map(static function (array $row): array {
+            foreach (['vpn_flag', 'proxy_flag', 'tor_flag'] as $flag) {
+                $row[$flag] = ((int) ($row[$flag] ?? 0)) === 1 ? 'Yes' : 'No';
+            }
+
+            return $row;
+        }, $rows);
+
+        streamCsvDownload(
+            'duplicate-report-' . date('Y-m-d-His') . '.csv',
+            self::duplicateExportColumns(),
+            $rows
+        );
+    }
+
+    /** @param array<string,mixed> $filters */
+    public static function exportLandingReport(array $filters): never
+    {
+        $rows = self::getLandingReport($filters, 50000);
+        $rows = array_map(static function (array $row): array {
+            foreach (['vpn_flag', 'proxy_flag', 'tor_flag'] as $flag) {
+                $row[$flag] = ((int) ($row[$flag] ?? 0)) === 1 ? 'Yes' : 'No';
+            }
+
+            return $row;
+        }, $rows);
+
+        streamCsvDownload(
+            'landing-report-' . date('Y-m-d-His') . '.csv',
+            self::landingExportColumns(),
+            $rows
+        );
     }
 }
