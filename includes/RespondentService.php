@@ -227,13 +227,50 @@ class RespondentService
      * @param string $surveyId     Survey ID
      * @param string $sguid        Generated unique ID passed to Forsta
      * @param string $redirectUrl  Full Forsta URL (stored for audit/debug)
+     * @param bool   $allowRetest  AERAdminNIP: refresh existing row instead of blocking duplicate
      */
     public static function recordParticipation(
         int $respondentId,
         string $surveyId,
         string $sguid,
-        string $redirectUrl
+        string $redirectUrl,
+        bool $allowRetest = false
     ): void {
+        if ($allowRetest && self::hasParticipated($respondentId, $surveyId)) {
+            Database::beginTransaction();
+
+            try {
+                Database::execute(
+                    'UPDATE survey_participation
+                     SET sguid = ?, redirect_url = ?, status = NULL, returned_at = NULL,
+                         incentive_email = NULL, email_submitted_at = NULL
+                     WHERE respondent_id = ? AND surveyid = ?',
+                    [$sguid, $redirectUrl, $respondentId, $surveyId]
+                );
+
+                Database::execute(
+                    'UPDATE respondents SET last_seen = NOW() WHERE id = ?',
+                    [$respondentId]
+                );
+
+                Database::commit();
+
+                Logger::info('Admin NIP participation refreshed for retest', [
+                    'respondent_id' => $respondentId,
+                    'surveyid'      => $surveyId,
+                    'sguid'         => $sguid,
+                ]);
+            } catch (Throwable $e) {
+                Database::rollback();
+                Logger::error('Failed to refresh participation for admin retest', [
+                    'error' => $e->getMessage(),
+                ]);
+                throw $e;
+            }
+
+            return;
+        }
+
         Database::beginTransaction();
 
         try {
@@ -282,29 +319,346 @@ class RespondentService
     }
 
     /**
-     * Record survey exit status when a valid respondent returns from Forsta.
+     * Check whether an SGUID is valid for verification API use.
+     *
+     * Returns true only when the SGUID exists in the panel and has not yet
+     * returned with comp, term, or quotafull status.
+     */
+    public static function isPanelSguid(string $sguid): bool
+    {
+        $row = Database::fetchOne(
+            'SELECT status FROM survey_participation WHERE sguid = ? LIMIT 1',
+            [$sguid]
+        );
+
+        if ($row === null) {
+            return false;
+        }
+
+        $status = strtolower(trim((string) ($row['status'] ?? '')));
+
+        return !in_array($status, ['comp', 'term', 'quotafull'], true);
+    }
+
+    /**
+     * Normalize a stored or requested survey return status.
+     */
+    private static function normalizeReturnStatus(?string $status): ?string
+    {
+        if ($status === null || $status === '') {
+            return null;
+        }
+
+        $status = strtolower(trim($status));
+
+        return in_array($status, ['comp', 'term', 'quotafull'], true) ? $status : null;
+    }
+
+    /**
+     * Resolve client IP stored for a participation record.
+     */
+    public static function resolveParticipationIp(array $participation): ?string
+    {
+        $respondentId = (int) ($participation['respondent_id'] ?? 0);
+
+        if ($respondentId <= 0) {
+            return null;
+        }
+
+        $row = Database::fetchOne(
+            'SELECT ip FROM respondents WHERE id = ? LIMIT 1',
+            [$respondentId]
+        );
+
+        if ($row === null) {
+            return null;
+        }
+
+        $ip = trim((string) ($row['ip'] ?? ''));
+
+        return $ip !== '' ? $ip : null;
+    }
+
+    /**
+     * Find a completed (status=comp) participation for the same IP and survey.
+     */
+    public static function findIpCompletionForSurvey(string $ip, string $surveyId, ?string $excludeSguid = null): ?array
+    {
+        $sql = 'SELECT sp.*
+                FROM survey_participation sp
+                INNER JOIN respondents r ON r.id = sp.respondent_id
+                WHERE r.ip = ? AND sp.surveyid = ? AND sp.status = ?';
+        $params = [$ip, $surveyId, 'comp'];
+
+        if ($excludeSguid !== null) {
+            $sql .= ' AND sp.sguid != ?';
+            $params[] = $excludeSguid;
+        }
+
+        $sql .= ' LIMIT 1';
+
+        return Database::fetchOne($sql, $params);
+    }
+
+    /**
+     * Find a saved incentive email for the same IP and survey on another participation row.
+     */
+    public static function findIpIncentiveEmailForSurvey(string $ip, string $surveyId, ?string $excludeSguid = null): ?string
+    {
+        $sql = 'SELECT sp.incentive_email
+                FROM survey_participation sp
+                INNER JOIN respondents r ON r.id = sp.respondent_id
+                WHERE r.ip = ? AND sp.surveyid = ?
+                  AND sp.incentive_email IS NOT NULL
+                  AND sp.incentive_email != \'\'';
+        $params = [$ip, $surveyId];
+
+        if ($excludeSguid !== null) {
+            $sql .= ' AND sp.sguid != ?';
+            $params[] = $excludeSguid;
+        }
+
+        $sql .= ' LIMIT 1';
+
+        $row = Database::fetchOne($sql, $params);
+
+        if ($row === null) {
+            return null;
+        }
+
+        $email = trim((string) ($row['incentive_email'] ?? ''));
+
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return null;
+        }
+
+        return strtolower($email);
+    }
+
+    /**
+     * Verify this IP has not already completed or claimed an incentive for the survey.
+     *
+     * @return 'ip_already_completed'|'ip_already_has_email'|null
+     */
+    public static function checkIpSurveyRewardEligibility(string $ip, string $surveyId, string $sguid): ?string
+    {
+        if (self::findIpCompletionForSurvey($ip, $surveyId, $sguid) !== null) {
+            return 'ip_already_completed';
+        }
+
+        if (self::findIpIncentiveEmailForSurvey($ip, $surveyId, $sguid) !== null) {
+            return 'ip_already_has_email';
+        }
+
+        return null;
+    }
+
+    /**
+     * Persist return status on the respondent's first landing visit only.
      *
      * @param  string $sguid  Valid panel SGUID
      * @param  string $status comp | term | quotafull
-     * @return bool True when a row was updated
+     * @return bool True when this request recorded the first return
      */
-    public static function recordReturnStatus(string $sguid, string $status): bool
+    public static function recordFirstReturnStatus(string $sguid, string $status): bool
     {
         $updated = Database::execute(
             'UPDATE survey_participation
              SET status = ?, returned_at = NOW()
-             WHERE sguid = ?',
+             WHERE sguid = ?
+               AND (status IS NULL OR status = \'\')',
             [$status, $sguid]
         );
 
         if ($updated > 0) {
-            Logger::info('Survey return recorded', [
+            Logger::info('Survey return recorded (first visit)', [
                 'sguid'  => $sguid,
                 'status' => $status,
             ]);
         }
 
         return $updated > 0;
+    }
+
+    /**
+     * Store first return or verify landing URL params match the database record.
+     *
+     * Return status and survey ID are immutable after the first valid landing hit.
+     * URL tampering (e.g. term → comp) is rejected before any page is rendered.
+     *
+     * @return array{
+     *   valid: bool,
+     *   status: string|null,
+     *   participation: array<string,mixed>|null,
+     *   error: 'unknown_sguid'|'survey_mismatch'|'status_mismatch'|'record_failed'|'ip_already_completed'|'ip_already_has_email'|null
+     * }
+     */
+    public static function processLandingReturn(string $sguid, string $surveyId, string $status): array
+    {
+        $participation = self::findParticipationBySguid($sguid);
+
+        if ($participation === null) {
+            return [
+                'valid'         => false,
+                'status'        => null,
+                'participation' => null,
+                'error'         => 'unknown_sguid',
+            ];
+        }
+
+        if ((string) $participation['surveyid'] !== $surveyId) {
+            return [
+                'valid'         => false,
+                'status'        => null,
+                'participation' => $participation,
+                'error'         => 'survey_mismatch',
+            ];
+        }
+
+        $requested = self::normalizeReturnStatus($status);
+
+        if ($requested === null) {
+            return [
+                'valid'         => false,
+                'status'        => null,
+                'participation' => $participation,
+                'error'         => 'status_mismatch',
+            ];
+        }
+
+        $stored = self::normalizeReturnStatus(
+            trim((string) ($participation['status'] ?? '')) ?: null
+        );
+
+        if ($stored === null) {
+            if ($requested === 'comp') {
+                $ip = self::resolveParticipationIp($participation);
+
+                if ($ip !== null) {
+                    $ipBlock = self::checkIpSurveyRewardEligibility($ip, $surveyId, $sguid);
+
+                    if ($ipBlock !== null) {
+                        Logger::warning('Landing blocked — IP already completed or claimed reward', [
+                            'sguid'    => $sguid,
+                            'surveyid' => $surveyId,
+                            'ip'       => $ip,
+                            'reason'   => $ipBlock,
+                        ]);
+
+                        return [
+                            'valid'         => false,
+                            'status'        => null,
+                            'participation' => $participation,
+                            'error'         => $ipBlock,
+                        ];
+                    }
+                }
+            }
+
+            if (!self::recordFirstReturnStatus($sguid, $requested)) {
+                $participation = self::findParticipationBySguid($sguid) ?? $participation;
+                $stored = self::normalizeReturnStatus(
+                    trim((string) ($participation['status'] ?? '')) ?: null
+                );
+
+                if ($stored === null) {
+                    return [
+                        'valid'         => false,
+                        'status'        => null,
+                        'participation' => $participation,
+                        'error'         => 'record_failed',
+                    ];
+                }
+            } else {
+                $stored = $requested;
+                $participation = self::findParticipationBySguid($sguid) ?? $participation;
+            }
+        }
+
+        if ($stored !== $requested) {
+            Logger::warning('Landing return URL tampered — status mismatch', [
+                'sguid'            => $sguid,
+                'surveyid'         => $surveyId,
+                'requested_status' => $requested,
+                'stored_status'    => $stored,
+            ]);
+
+            return [
+                'valid'         => false,
+                'status'        => $stored,
+                'participation' => $participation,
+                'error'         => 'status_mismatch',
+            ];
+        }
+
+        if ($stored === 'comp') {
+            $ip = self::resolveParticipationIp($participation);
+
+            if ($ip !== null && self::findIpIncentiveEmailForSurvey($ip, $surveyId, $sguid) !== null) {
+                Logger::warning('Landing blocked — IP already submitted incentive email', [
+                    'sguid'    => $sguid,
+                    'surveyid' => $surveyId,
+                    'ip'       => $ip,
+                ]);
+
+                return [
+                    'valid'         => true,
+                    'status'        => $stored,
+                    'participation' => $participation,
+                    'error'         => 'ip_already_has_email',
+                ];
+            }
+        }
+
+        return [
+            'valid'         => true,
+            'status'        => $stored,
+            'participation' => $participation,
+            'error'         => null,
+        ];
+    }
+
+    /**
+     * Load stored survey return data for displaying the clean landing page.
+     *
+     * @return array{
+     *   valid: bool,
+     *   surveyid: string,
+     *   status: string,
+     *   participation: array<string,mixed>|null
+     * }
+     */
+    public static function getLandingDisplayContext(string $sguid): array
+    {
+        $participation = self::findParticipationBySguid($sguid);
+
+        if ($participation === null) {
+            return [
+                'valid'         => false,
+                'surveyid'      => '',
+                'status'        => 'term',
+                'participation' => null,
+            ];
+        }
+
+        $status = self::normalizeReturnStatus(
+            trim((string) ($participation['status'] ?? '')) ?: null
+        );
+
+        return [
+            'valid'         => true,
+            'surveyid'      => (string) $participation['surveyid'],
+            'status'        => $status ?? 'term',
+            'participation' => $participation,
+        ];
+    }
+
+    /**
+     * @deprecated Use recordFirstReturnStatus() via processLandingReturn()
+     */
+    public static function recordReturnStatus(string $sguid, string $status): bool
+    {
+        return self::recordFirstReturnStatus($sguid, $status);
     }
 
     /**
@@ -358,12 +712,35 @@ class RespondentService
 
         try {
             $row = Database::fetchOne(
-                'SELECT id, incentive_email FROM survey_participation WHERE sguid = ? LIMIT 1 FOR UPDATE',
+                'SELECT sp.id, sp.sguid, sp.surveyid, sp.status, sp.incentive_email, sp.respondent_id, r.ip
+                 FROM survey_participation sp
+                 INNER JOIN respondents r ON r.id = sp.respondent_id
+                 WHERE sp.sguid = ?
+                 LIMIT 1
+                 FOR UPDATE',
                 [$sguid]
             );
 
             if ($row === null) {
                 throw new RuntimeException('Participation record not found for SGUID');
+            }
+
+            if (self::normalizeReturnStatus((string) ($row['status'] ?? '')) !== 'comp') {
+                throw new RuntimeException('Incentive email is only allowed for completed surveys');
+            }
+
+            $ip = trim((string) ($row['ip'] ?? ''));
+
+            if ($ip !== '') {
+                $ipBlock = self::checkIpSurveyRewardEligibility($ip, (string) $row['surveyid'], $sguid);
+
+                if ($ipBlock === 'ip_already_completed') {
+                    throw new RuntimeException('ip_already_completed');
+                }
+
+                if ($ipBlock === 'ip_already_has_email') {
+                    throw new RuntimeException('ip_email_already_claimed');
+                }
             }
 
             $existing = trim((string) ($row['incentive_email'] ?? ''));
@@ -669,9 +1046,8 @@ class RespondentService
      * }  $filters
      * @return array<int,array<string,mixed>>
      */
-    public static function getLandingReport(array $filters = [], int $limit = 500): array
+    public static function getLandingReport(array $filters = [], ?int $limit = 500): array
     {
-        $limit = max(1, min($limit, 50000));
         [$where, $params] = self::buildLandingFilterWhere($filters);
 
         $sql = 'SELECT
@@ -712,7 +1088,12 @@ class RespondentService
         FROM survey_participation sp
         INNER JOIN respondents r ON r.id = sp.respondent_id'
         . $where
-        . ' ORDER BY COALESCE(sp.returned_at, sp.created_at) DESC LIMIT ' . $limit;
+        . ' ORDER BY COALESCE(sp.returned_at, sp.created_at) DESC';
+
+        if ($limit !== null) {
+            $limit = max(1, min($limit, 500));
+            $sql  .= ' LIMIT ' . $limit;
+        }
 
         return Database::fetchAll($sql, $params);
     }
@@ -883,11 +1264,19 @@ class RespondentService
     /** @param array<string,mixed> $filters */
     public static function exportLandingReport(array $filters): never
     {
-        $rows = self::getLandingReport($filters, 50000);
+        $rows = self::getLandingReport($filters, null);
         $rows = array_map(static function (array $row): array {
             foreach (['vpn_flag', 'proxy_flag', 'tor_flag'] as $flag) {
                 $row[$flag] = ((int) ($row[$flag] ?? 0)) === 1 ? 'Yes' : 'No';
             }
+
+            $status = strtolower(trim((string) ($row['status'] ?? '')));
+            $row['status'] = match ($status) {
+                'comp'      => 'Complete',
+                'term'      => 'Terminate',
+                'quotafull' => 'Quota Full',
+                default     => $status !== '' ? $status : 'Pending',
+            };
 
             return $row;
         }, $rows);

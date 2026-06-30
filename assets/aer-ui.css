@@ -225,6 +225,29 @@ body {
     animation: aerFadeUp 0.5s ease 0.15s both;
 }
 
+.aer-page-footer {
+    padding-top: 4px;
+}
+
+.aer-page-footer .aer-assistance-contact {
+    margin-bottom: 4px;
+}
+
+.aer-page-footer .aer-footer-note {
+    margin-top: 16px;
+}
+
+.login-footer .aer-assistance-contact {
+    text-align: center;
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.login-footer .aer-assistance-contact a {
+    color: #f5c4d8;
+}
+
 /* Ref / mono blocks */
 .aer-ref-box {
     display: inline-block;
@@ -661,3 +684,71 @@ body {
 }
 
 .aer-animate-in { animation: aerScaleIn 0.45s ease 0.1s both; }
+
+/* Router loading — clean, matches landing card */
+.router-loading-page.is-leaving {
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.router-loading-page.is-leaving .aer-card {
+    transform: translateY(-4px);
+    transition: transform 0.3s ease;
+}
+
+.router-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 32px;
+}
+
+.router-dots span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--brand);
+    animation: routerDotBounce 1.25s ease-in-out infinite;
+}
+
+.router-dots span:nth-child(2) { animation-delay: 0.15s; }
+.router-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+.router-shimmer {
+    height: 3px;
+    margin-top: 32px;
+    border-radius: 999px;
+    background: var(--border-light);
+    overflow: hidden;
+    position: relative;
+}
+
+.router-shimmer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 45%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, transparent 0%, var(--brand) 45%, var(--accent) 55%, transparent 100%);
+    animation: routerShimmerSlide 1.1s ease-in-out infinite;
+}
+
+@keyframes routerDotBounce {
+    0%, 70%, 100% {
+        transform: translateY(0) scale(0.85);
+        opacity: 0.35;
+    }
+    35% {
+        transform: translateY(-5px) scale(1);
+        opacity: 1;
+    }
+}
+
+@keyframes routerShimmerSlide {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(280%); }
+}

@@ -141,6 +141,35 @@ function validateSguid(?string $sguid): ?string
 }
 
 /**
+ * User-facing message when landing URL parameters were modified after the first return.
+ */
+function landingParamsTamperedErrorMessage(): string
+{
+    return 'This return link appears to have been modified and cannot be processed. '
+        . 'If you completed a survey and believe this is an error, please contact surveys@ae-research.com.';
+}
+
+/**
+ * User-facing message when the same IP already completed the survey.
+ */
+function landingIpAlreadyCompletedErrorMessage(): string
+{
+    return 'This survey has already been completed from your network. '
+        . 'Each participant may complete this survey only once. '
+        . 'If you believe this is an error, please contact surveys@ae-research.com.';
+}
+
+/**
+ * User-facing message when the same IP already submitted an incentive email.
+ */
+function landingIpEmailAlreadyClaimedErrorMessage(): string
+{
+    return 'An incentive email has already been submitted for this survey from your network. '
+        . 'Each participant may claim their reward only once. '
+        . 'If you believe this is an error, please contact surveys@ae-research.com.';
+}
+
+/**
  * Build the panel landing URL Forsta should redirect to after survey exit.
  *
  * URL format:
@@ -151,16 +180,96 @@ function validateSguid(?string $sguid): ?string
  * @param string $surveyId Numeric Forsta project ID (src)
  * @param string $sguid    Panel-generated respondent ID
  * @param string $status   comp | term | quotafull
+ * @param array<string,string> $extra Optional query params (e.g. saved=1)
  */
+function buildLandingPagePath(string $surveyId, string $sguid, string $status, array $extra = []): string
+{
+    $params = array_merge([
+        'src'    => $surveyId,
+        'sguid'  => $sguid,
+        'status' => $status,
+    ], $extra);
+
+    return 'landing.php?' . http_build_query($params);
+}
+
 function buildLandingUrl(string $surveyId, string $sguid, string $status): string
 {
     $base = rtrim(LANDING_BASE_URL, '/');
 
-    return $base . '/landing.php?' . http_build_query([
-        'src'    => $surveyId,
-        'sguid'  => $sguid,
-        'status' => $status,
-    ]);
+    return $base . '/' . ltrim(buildLandingPagePath($surveyId, $sguid, $status), '/');
+}
+
+/**
+ * Public landing page URL shown to respondents (no query parameters).
+ */
+function buildCleanLandingPath(): string
+{
+    return 'landing.php';
+}
+
+/**
+ * Whether the current GET request includes a valid Forsta return query string.
+ */
+function landingHasInboundQueryParams(): bool
+{
+    return validateSurveyId($_GET['src'] ?? null) !== null
+        && validateSguid($_GET['sguid'] ?? null) !== null
+        && validateSurveyStatus($_GET['status'] ?? null) !== null;
+}
+
+function startLandingSession(): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start([
+            'cookie_httponly' => true,
+            'cookie_samesite' => 'Lax',
+            'use_strict_mode' => true,
+        ]);
+    }
+}
+
+function setLandingSessionSguid(string $sguid): void
+{
+    startLandingSession();
+
+    if (!isset($_SESSION['landing_sguid'])) {
+        session_regenerate_id(true);
+    }
+
+    $_SESSION['landing_sguid'] = $sguid;
+}
+
+function getLandingSessionSguid(): ?string
+{
+    startLandingSession();
+
+    $raw = $_SESSION['landing_sguid'] ?? null;
+
+    return validateSguid(is_string($raw) ? $raw : null);
+}
+
+function setDuplicateSession(): void
+{
+    startLandingSession();
+
+    if (!isset($_SESSION['duplicate_blocked'])) {
+        session_regenerate_id(true);
+    }
+
+    $_SESSION['duplicate_blocked'] = true;
+}
+
+function hasDuplicateSession(): bool
+{
+    startLandingSession();
+
+    return !empty($_SESSION['duplicate_blocked']);
+}
+
+function buildCleanDuplicatePath(): string
+{
+    return 'duplicate.php';
 }
 
 /**
@@ -191,6 +300,8 @@ function validateIncentiveEmail(?string $email): ?string
  *   - surveyid  (used for routing, not sent to Forsta)
  *   - admin     (debug key, not sent to Forsta)
  *   - action    (admin redirect trigger, not sent to Forsta)
+ *   - sguid     (admin redirect uses panel-generated ID separately)
+ *   - _proceed  (router loading step — not sent to Forsta)
  *
  * Example: router.php?surveyid=250604&token=abc&panelid=99
  *          → Forsta gets list=2&sguid=...&src=250604&token=abc&panelid=99
@@ -199,7 +310,7 @@ function validateIncentiveEmail(?string $email): ?string
  */
 function getPassthroughQueryParams(): array
 {
-    $reserved = ['surveyid', 'admin', 'action'];
+    $reserved = ['surveyid', 'admin', 'action', 'sguid', '_proceed'];
     $params   = [];
 
     foreach ($_GET as $key => $value) {
@@ -280,8 +391,9 @@ function buildForstaUrl(string $surveyId, string $sguid, ?string $extraParams = 
  *
  * @param string $surveyId Numeric survey ID
  * @param string $adminKey Raw admin key value (AERAdmin)
+ * @param string $sguid    Panel SGUID shown on the debug page (same value sent to Forsta)
  */
-function buildAdminRedirectActionUrl(string $surveyId, string $adminKey): string
+function buildAdminRedirectActionUrl(string $surveyId, string $adminKey, string $sguid): string
 {
     $query = array_merge(
         getPassthroughQueryParams(),
@@ -289,10 +401,19 @@ function buildAdminRedirectActionUrl(string $surveyId, string $adminKey): string
             'surveyid' => $surveyId,
             'admin'    => $adminKey,
             'action'   => 'redirect',
+            'sguid'    => $sguid,
         ]
     );
 
     return 'router.php?' . http_build_query($query);
+}
+
+/**
+ * Build duplicate page URL (first hop — params stripped after session save).
+ */
+function buildDuplicatePageUrl(string $surveyId, ?string $adminKey = null): string
+{
+    return 'duplicate.php?' . http_build_query(['surveyid' => $surveyId]);
 }
 
 /**
@@ -351,30 +472,98 @@ function getRequestMetadata(): array
 /**
  * Detect admin debug mode from ?admin= query parameter.
  *
- * Compares against ADMIN_KEY_AER and ADMIN_KEY_AQ using hash_equals()
- * (timing-safe — prevents key guessing via response time).
+ * Compares against ADMIN_KEY_* using hash_equals() (timing-safe).
  *
- * @return array{mode: string|null, key: string|null}
- *         mode: 'AER' | 'AQ' | null
- *         key:  raw admin param value or null
+ * @return array{
+ *   mode: 'AER'|'AQ'|'US_LIVE'|null,
+ *   key: string|null,
+ *   skip_region: bool,
+ *   simulate_us_geo: bool
+ * }
  */
 function resolveAdminMode(): array
 {
     $admin = $_GET['admin'] ?? null;
 
     if ($admin === null || $admin === '') {
-        return ['mode' => null, 'key' => null];
+        return ['mode' => null, 'key' => null, 'skip_region' => false, 'simulate_us_geo' => false];
+    }
+
+    if (hash_equals(ADMIN_KEY_AER_US, $admin)) {
+        return ['mode' => 'US_LIVE', 'key' => $admin, 'skip_region' => true, 'simulate_us_geo' => true];
+    }
+
+    if (hash_equals(ADMIN_KEY_AER_NIP, $admin)) {
+        return ['mode' => 'AER', 'key' => $admin, 'skip_region' => true, 'simulate_us_geo' => false];
     }
 
     if (hash_equals(ADMIN_KEY_AER, $admin)) {
-        return ['mode' => 'AER', 'key' => $admin];
+        return ['mode' => 'AER', 'key' => $admin, 'skip_region' => false, 'simulate_us_geo' => false];
     }
 
     if (hash_equals(ADMIN_KEY_AQ, $admin)) {
-        return ['mode' => 'AQ', 'key' => $admin];
+        return ['mode' => 'AQ', 'key' => $admin, 'skip_region' => false, 'simulate_us_geo' => false];
     }
 
-    return ['mode' => null, 'key' => null];
+    return ['mode' => null, 'key' => null, 'skip_region' => false, 'simulate_us_geo' => false];
+}
+
+/** @param array{mode?: string|null, skip_region?: bool} $admin */
+function adminSkipsRegionCheck(array $admin): bool
+{
+    return !empty($admin['skip_region']);
+}
+
+/** @param array{mode?: string|null} $admin */
+function adminIsDebugPanel(array $admin): bool
+{
+    return in_array($admin['mode'] ?? null, ['AER', 'AQ'], true);
+}
+
+/** @param array{simulate_us_geo?: bool} $admin */
+function adminSimulatesUsGeo(array $admin): bool
+{
+    return !empty($admin['simulate_us_geo']);
+}
+
+/**
+ * Override GEO fields so live checks run as a US respondent (admin US test mode).
+ *
+ * @param array<string,mixed> $geo
+ * @return array<string,mixed>
+ */
+function applyUsGeoOverride(array $geo): array
+{
+    return array_merge($geo, [
+        'country_code' => 'US',
+        'country'      => 'United States',
+    ]);
+}
+
+/** Whether the router loading screen should run before live processing. */
+function routerShouldShowLoadingPage(): bool
+{
+    return !isset($_GET['_proceed']) || (string) $_GET['_proceed'] !== '1';
+}
+
+/**
+ * Rebuild the current router URL with _proceed=1 for the post-loading step.
+ */
+function buildRouterProceedUrl(): string
+{
+    $params = [];
+
+    foreach ($_GET as $key => $value) {
+        if (!is_string($key) || is_array($value)) {
+            continue;
+        }
+
+        $params[$key] = $value;
+    }
+
+    $params['_proceed'] = '1';
+
+    return 'router.php?' . http_build_query($params);
 }
 
 /** Report portal session auth (duplicates + landing reports). */
@@ -507,8 +696,20 @@ function e(?string $value): string
  */
 function redirect(string $url, int $code = 302): never
 {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
     header('Location: ' . $url, true, $code);
     exit;
+}
+
+/**
+ * Prevent browsers from caching landing/form pages (avoids stale POST on back button).
+ */
+function sendNoCacheHeaders(): void
+{
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
 }
 
 /**

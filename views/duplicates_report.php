@@ -158,5 +158,10 @@ $pageTitle = 'Duplicate Report — AE Research';
             </div>
         <?php endif; ?>
     </div>
+
+    <div class="aer-container report-main" style="padding-top:0;">
+        <?php require __DIR__ . '/partials/assistance_contact.php'; ?>
+        <p class="aer-footer-note">&copy; <?= date('Y') ?> AE Research. All responses are confidential.</p>
+    </div>
 </body>
 </html>

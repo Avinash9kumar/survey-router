@@ -65,6 +65,9 @@ $formEmailValue = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['incentive_email']) && is_string($_POST['incentive_email'])) {
     $formEmailValue = $_POST['incentive_email'];
 }
+
+$landingPageUrl = (string) ($landingPageUrl ?? buildCleanLandingPath());
+$landingPageUrlJson = json_encode($landingPageUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -130,11 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['incentive_email']) &&
                     <h1 class="aer-title">Claim your Amazon Gift Card</h1>
                     <p class="aer-lead">Thank you for completing the survey. Enter your email below and we'll send your incentive within 4–5 business days.</p>
 
-                    <form method="post" action="landing.php" id="incentive-form">
-                        <input type="hidden" name="src" value="<?= e($surveyId) ?>">
-                        <input type="hidden" name="sguid" value="<?= e($sguid) ?>">
-                        <input type="hidden" name="status" value="<?= e($status) ?>">
-
+                    <form method="post" action="<?= e($landingPageUrl) ?>" id="incentive-form">
                         <label for="incentive_email" class="question-label">
                             Please enter the email where you would like to receive your incentive (Amazon Gift Card):
                         </label>
@@ -179,9 +178,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['incentive_email']) &&
                         <strong>What happens next</strong>
                         <p>Your Amazon Gift Card will be sent to the email you provided within 4–5 business working days.</p>
                     </div>
-                    <div class="aer-info-box">
-                        Need help? Write to us at <a href="mailto:surveys@ae-research.com">surveys@ae-research.com</a> or reply to the survey invitation you received.
-                    </div>
                 </div>
 
             <?php elseif ($viewState === 'invalid'): ?>
@@ -192,10 +188,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['incentive_email']) &&
                     </div>
                     <h1 class="aer-title">Link could not be verified</h1>
                     <p class="aer-lead" style="margin-bottom:0;">This return link could not be verified. If you completed a survey and believe this is an error, please contact us for assistance.</p>
-                    <div class="aer-info-box" style="margin-top:24px;">
-                        Contact <a href="mailto:surveys@ae-research.com">surveys@ae-research.com</a>
-                        or reply to the survey invitation you received.
-                    </div>
                 </div>
 
             <?php else: ?>
@@ -220,11 +212,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['incentive_email']) &&
             <?php endif; ?>
         </div>
 
-        <p class="aer-footer-note">&copy; <?= date('Y') ?> AE Research. All responses are confidential.</p>
+        <?php require __DIR__ . '/partials/page_footer.php'; ?>
     </div>
     <?php if ($viewState === 'form'): ?>
     <script>
         (function () {
+            var landingUrl = <?= $landingPageUrlJson ?>;
             var form = document.getElementById('incentive-form');
             var input = document.getElementById('incentive_email');
             var button = form ? form.querySelector('button[type="submit"]') : null;
@@ -244,6 +237,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['incentive_email']) &&
 
                 button.disabled = true;
                 button.innerHTML = 'Saving&hellip;';
+            });
+
+            window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                    window.location.replace(landingUrl);
+                }
+            });
+        })();
+    </script>
+    <?php elseif ($viewState === 'success'): ?>
+    <script>
+        (function () {
+            var landingUrl = <?= $landingPageUrlJson ?>;
+
+            if (window.history.replaceState) {
+                history.replaceState(null, '', landingUrl);
+            }
+
+            window.addEventListener('popstate', function () {
+                window.location.replace(landingUrl);
+            });
+
+            window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                    window.location.replace(landingUrl);
+                }
             });
         })();
     </script>

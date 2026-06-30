@@ -197,5 +197,10 @@ $pageTitle = 'Reports — AE Research';
             </a>
         </div>
     </div>
+
+    <div class="aer-container" style="padding-bottom:48px;">
+        <?php require __DIR__ . '/partials/assistance_contact.php'; ?>
+        <p class="aer-footer-note">&copy; <?= date('Y') ?> AE Research. All responses are confidential.</p>
+    </div>
 </body>
 </html>

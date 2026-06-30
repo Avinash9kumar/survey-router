@@ -18,7 +18,7 @@ try {
     requireReportRegionAccess();
 
     if (isReportAuthenticated()) {
-        redirect('reports.php');
+        redirect('landing_report.php');
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -31,7 +31,7 @@ try {
         } else {
             reportLogin($username);
             Logger::info('Report login success', ['username' => $username]);
-            redirect('reports.php');
+            redirect('landing_report.php');
         }
     }
 

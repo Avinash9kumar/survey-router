@@ -33,7 +33,7 @@ $pageTitle = 'Admin Debug — Survey ' . ($surveyId ?? '');
                         <h1>Survey Router — Admin Debug</h1>
                         <div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;">
                             <span class="aer-badge <?= $admin['mode'] === 'AER' ? 'brand' : 'neutral' ?>" style="background:rgba(255,255,255,.15);color:#fff;border:none;">
-                                <?= e($admin['mode']) ?> Admin
+                                <?= e($admin['mode']) ?> Admin<?= !empty($admin['skip_region']) ? ' · NIP' : '' ?>
                             </span>
                             <span class="aer-badge neutral" style="background:rgba(255,255,255,.1);color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.2);">
                                 Survey <?= e($surveyId) ?>
@@ -105,6 +105,11 @@ $pageTitle = 'Admin Debug — Survey ' . ($surveyId ?? '');
                     </tbody>
                 </table>
             </div>
+        </div>
+
+        <div class="aer-container admin-main" style="padding-top:0;">
+            <?php require __DIR__ . '/partials/assistance_contact.php'; ?>
+            <p class="aer-footer-note">&copy; <?= date('Y') ?> AE Research. All responses are confidential.</p>
         </div>
     </div>
 

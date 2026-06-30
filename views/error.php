@@ -41,10 +41,10 @@ $pageTitle = 'Unable to Continue — AE Research';
                     <?= e($errorMessage ?? 'An unexpected error occurred.') ?>
                 </p>
 
-                <div class="aer-info-box" style="margin-top: 28px; text-align: left;">
-                    Need assistance? Contact
-                    <a href="mailto:surveys@ae-research.com">surveys@ae-research.com</a>
-                </div>
+                <?php
+                $assistanceContactStyle = 'margin-top: 28px; text-align: left;';
+                require __DIR__ . '/partials/assistance_contact.php';
+                ?>
             </div>
         </div>
 

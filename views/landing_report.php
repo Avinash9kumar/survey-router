@@ -44,6 +44,21 @@ function formatLandingStatus(?string $status): string
         default     => ($status !== null && $status !== '') ? $status : 'Pending',
     };
 }
+
+/**
+ * @param array<string,mixed> $row
+ */
+function formatLandingTime(array $row): string
+{
+    $time = $row['returned_at'] ?? $row['sent_at'] ?? null;
+    if ($time === null || trim((string) $time) === '') {
+        return '—';
+    }
+
+    $timestamp = strtotime((string) $time);
+
+    return $timestamp !== false ? date('M j, Y · H:i', $timestamp) : (string) $time;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -164,6 +179,7 @@ function formatLandingStatus(?string $status): string
                                 <th>Survey ID</th>
                                 <th>SGUID</th>
                                 <th>Status</th>
+                                <th>Time</th>
                                 <th>Location</th>
                                 <th>Email</th>
                             </tr>
@@ -175,6 +191,7 @@ function formatLandingStatus(?string $status): string
                                 <td class="aer-mono"><?= e($row['surveyid']) ?></td>
                                 <td class="aer-mono"><?= e($row['sguid']) ?></td>
                                 <td><?= e(formatLandingStatus($row['status'] ?? null)) ?></td>
+                                <td><?= e(formatLandingTime($row)) ?></td>
                                 <td><?= e(formatLandingLocation($row)) ?></td>
                                 <td>
                                     <?php if (!empty($row['incentive_email'])): ?>
@@ -190,6 +207,11 @@ function formatLandingStatus(?string $status): string
                 </div>
             </div>
         <?php endif; ?>
+    </div>
+
+    <div class="aer-container report-main" style="padding-top:0;">
+        <?php require __DIR__ . '/partials/assistance_contact.php'; ?>
+        <p class="aer-footer-note">&copy; <?= date('Y') ?> AE Research. All responses are confidential.</p>
     </div>
 </body>
 </html>

@@ -233,7 +233,10 @@ $pageTitle = 'Sign In — AE Research';
             </form>
         </div>
 
-        <div class="login-footer">&copy; <?= date('Y') ?> AE Research</div>
+        <div class="login-footer">
+            <?php require __DIR__ . '/partials/assistance_contact.php'; ?>
+            <p style="margin:16px 0 0;font-size:12px;color:rgba(255,255,255,.45);">&copy; <?= date('Y') ?> AE Research</p>
+        </div>
     </div>
 </body>
 </html>

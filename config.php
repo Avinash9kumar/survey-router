@@ -11,7 +11,7 @@
  *   IPWHOIS_*             GEO API (ipwhois.pro)
  *   FORSTA_BASE_URL       Decipher/Forsta survey base path
  *   LANDING_BASE_URL      Panel return URL base (Forsta exit redirects)
- *   ADMIN_KEY_*           Secret keys for admin debug URLs
+ *   ADMIN_KEY_*           Secret keys for admin debug URLs (AERAdminNIP = AERAdmin, no region block)
  *   DEFAULT_ALLOWED_COUNTRIES  Respondent default when no survey list (US)
  *   ADMIN_ALLOWED_COUNTRIES    Countries that may access admin URLs (IN)
  *
@@ -108,8 +108,10 @@ define('FORSTA_BASE_URL', 'https://selfserve.decipherinc.com/survey/selfserve/36
 // --- Return landing page (Forsta redirects here after survey) ---
 define('LANDING_BASE_URL', (string) env('LANDING_BASE_URL', 'https://dash-bot.net/survey-router'));
 
-// --- Admin debug secret keys (?admin=AERAdmin or ?admin=AQAdmin) ---
+// --- Admin debug secret keys (?admin=AERAdmin, ?admin=AERAdminNIP, or ?admin=AQAdmin) ---
 define('ADMIN_KEY_AER', (string) env('ADMIN_KEY_AER', 'AERAdmin'));
+define('ADMIN_KEY_AER_NIP', (string) env('ADMIN_KEY_AER_NIP', 'AERAdminNIP'));
+define('ADMIN_KEY_AER_US', (string) env('ADMIN_KEY_AER_US', 'AERAdminUS'));
 define('ADMIN_KEY_AQ', (string) env('ADMIN_KEY_AQ', 'AQAdmin'));
 
 // --- Application settings ---
