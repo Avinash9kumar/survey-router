@@ -55,4 +55,4 @@ DO NOT UPLOAD
 - .env (create on server only — contains secrets)
 - .git/
 - deploy/build.ps1 (dev tool only)
-- README.md, _err.html, test files
+- README.md, _err.html, test files, DEPLY.txt
